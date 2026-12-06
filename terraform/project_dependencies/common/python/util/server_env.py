@@ -2,5 +2,5 @@ from enum import Enum
 
 
 class ServerEnv(Enum):
-    TEST = "TEST",
+    TEST = "TEST"
     PRODUCTION = "PROD"

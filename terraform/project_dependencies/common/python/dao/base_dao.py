@@ -1,10 +1,8 @@
 import abc
 from abc import ABC
-from collections import OrderedDict
 
-from pymongo.errors import CollectionInvalid, BulkWriteError
+from pymongo.errors import CollectionInvalid
 
-from exceptions.schema_validation_exception import SchemaValidationException
 from model.base_model import BaseModel
 from util.db_connection import DatabaseConnection
 
@@ -12,6 +10,7 @@ from util.db_connection import DatabaseConnection
 class BaseDao(ABC):
     def __init__(self):
         self.db_connection = DatabaseConnection()
+        self._schema_validated = False
 
     @abc.abstractmethod
     def insert(self, *model: BaseModel):
@@ -33,47 +32,43 @@ class BaseDao(ABC):
     def select_many(self, ftr: dict) -> [BaseModel]:
         pass
 
+    @property
     @abc.abstractmethod
     def schema(self) -> dict:
         pass
 
+    @property
     @abc.abstractmethod
     def collection(self) -> str:
         pass
 
-    def _validate(self):
-        print("BaseDao#_validate -> Starting schema validation")
-        validator = {'$jsonSchema': {'bsonType': 'object', 'properties': {}}}
+    def _build_validator(self) -> dict:
+        properties = {}
         required = []
-        user_schema = self.schema
-        collection = self.collection
-
-        l_schema = user_schema if type(user_schema) is dict else user_schema()
-
-        for field_key in l_schema:
-            field = l_schema[field_key]
-            properties = {'bsonType': field['type']}
-            minimum = field.get('minlength')
-
-            if type(minimum) == int:
-                properties['minimum'] = minimum
-
+        for field_key, field in self.schema.items():
+            field_properties = {}
+            if 'type' in field:
+                field_properties['bsonType'] = field['type']
             if field.get('required') is True:
                 required.append(field_key)
+            properties[field_key] = field_properties
 
-            validator['$jsonSchema']['properties'][field_key] = properties
+        json_schema = {'bsonType': 'object', 'properties': properties}
+        if required:
+            json_schema['required'] = required
+        return {'$jsonSchema': json_schema}
 
-        if len(required) > 0:
-            validator['$jsonSchema']['required'] = required
+    def _validate(self):
+        """Makes sure the collection exists with the DAO schema as its validator.
 
-        query = [('collMod', collection),
-                 ('validator', validator)]
-
-        l_collection = collection if type(collection) is str else collection()
+        The validator is attached when the collection is created, because `collMod` needs the `dbAdmin` role while
+        `createCollection` is granted by `readWrite`, which is the role the API database user has.
+        """
+        if self._schema_validated:
+            return
+        print("BaseDao#_validate -> Starting schema validation")
         try:
-            self.db_connection.create_collection(l_collection)
-            self.db_connection.run_command(OrderedDict(query))
+            self.db_connection.create_collection(self.collection, validator=self._build_validator())
         except CollectionInvalid as e:
             print(f"BaseDao#_validate: {e}")
-        except BulkWriteError:
-            raise SchemaValidationException
+        self._schema_validated = True

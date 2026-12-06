@@ -2,5 +2,5 @@ import enum
 
 
 class Action(enum.Enum):
-    LATEST = "LATEST",
+    LATEST = "LATEST"
     HISTORY = "HISTORY"
