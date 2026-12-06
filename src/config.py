@@ -8,4 +8,5 @@ class Config(Enum):
     DB_PASSWORD = os.getenv("DB_PASSWORD")
     DB_NAME = os.getenv("DB_NAME")
     SERVER_ENV = os.getenv("ENVIRONMENT")
-    PORT = os.getenv("PORT", 8080)
+    HOST = os.getenv("HOST", "127.0.0.1")
+    PORT = os.getenv("PORT", "8080")

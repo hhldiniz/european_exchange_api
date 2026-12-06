@@ -1,2 +1,4 @@
+fastapi==0.165.2
 pymongo==4.18.3
 requests==2.34.2
+uvicorn==0.55.0
