@@ -2,6 +2,7 @@ import logging
 from typing import Optional
 
 import pymongo
+from pymongo import IndexModel
 
 from dao.base_dao import BaseDao
 from model.cache import Cache
@@ -50,6 +51,11 @@ class CacheDao(BaseDao):
 
     def select_many(self, ftr: dict) -> [Cache]:
         return [Cache(obj["is_valid"], obj["timestamp"]) for obj in self.db_connection.select_many(self.collection, ftr)]
+
+    @property
+    def indexes(self) -> list[IndexModel]:
+        return [IndexModel([('is_valid', pymongo.ASCENDING), ('timestamp', pymongo.DESCENDING)],
+                           name='is_valid_timestamp')]
 
     @property
     def schema(self) -> dict:

@@ -93,3 +93,56 @@ def test_currencies_upstream_failure_is_bad_gateway(monkeypatch):
 def test_openapi_lists_endpoints():
     paths = TestClient(app).get("/openapi.json").json()["paths"]
     assert {"/latest", "/history", "/currencies", "/health", "/health/ready"} <= set(paths)
+
+
+def test_currencies_are_cached(monkeypatch):
+    calls = []
+
+    class FakeResponse:
+        content = b"<currencies/>"
+
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(requests, "get", lambda **_: calls.append(1) or FakeResponse())
+    test_client = TestClient(app)
+
+    assert [test_client.get("/currencies").status_code for _ in range(3)] == [200, 200, 200]
+
+    assert len(calls) == 1
+
+
+def test_currencies_serves_stale_copy_when_upstream_fails(monkeypatch):
+    from api import routes
+
+    def fail(**_):
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(requests, "get", fail)
+    monkeypatch.setattr(routes, "_currencies_cache", (0.0, b"<currencies>old</currencies>"))
+
+    response = TestClient(app).get("/currencies")
+
+    assert response.status_code == 200
+    assert response.text == "<currencies>old</currencies>"
+
+
+def test_gzip_applies_above_threshold(monkeypatch):
+    rows = [{"currency_code": "USD", "rate": 1.0, "historical_date": "2024-01-01", "timestamp": 0.0,
+             "friendly_name": "USD"}] * 100
+
+    class FakeRepository:
+        @staticmethod
+        def get_latest(base, symbols):
+            from model.currency import Currency
+            return [Currency().from_dict(row) for row in rows]
+
+    app.dependency_overrides[get_currency_repository] = lambda: FakeRepository()
+    try:
+        response = TestClient(app).get("/latest", headers={"Accept-Encoding": "gzip"})
+    finally:
+        app.dependency_overrides.clear()
+
+    assert response.status_code == 200
+    assert response.headers["content-encoding"] == "gzip"
+    assert len(response.json()) == 100

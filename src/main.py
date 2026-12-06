@@ -6,6 +6,7 @@ import uuid
 import requests
 import uvicorn
 from fastapi import FastAPI, Request
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from api.health import router as health_router
@@ -26,6 +27,8 @@ app = FastAPI(title="European Exchange API",
               description="Euro foreign exchange reference rates published by the European Central Bank")
 app.include_router(router)
 app.include_router(health_router)
+# Rate lists are highly repetitive JSON (a one year range is ~1 MB, compressing ~10x); compress for clients that accept it
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 
 
 @app.middleware("http")

@@ -1,8 +1,11 @@
 import abc
 import logging
+import threading
 from abc import ABC
 
-from pymongo.errors import CollectionInvalid
+import pymongo
+from pymongo import IndexModel
+from pymongo.errors import CollectionInvalid, PyMongoError
 
 from model.base_model import BaseModel
 from util.db_connection import DatabaseConnection
@@ -10,10 +13,18 @@ from util.db_connection import DatabaseConnection
 logger = logging.getLogger(__name__)
 
 
+INDEX_CREATION_TIMEOUT_SECONDS = 5.0
+
+
 class BaseDao(ABC):
+    # Collections whose indexes were already ensured by this process
+    _indexes_ready: set[str] = set()
+    _indexes_lock = threading.Lock()
+
     def __init__(self):
         self.db_connection = DatabaseConnection()
         self._schema_validated = False
+        self._ensure_indexes()
 
     @abc.abstractmethod
     def insert(self, *model: BaseModel):
@@ -44,6 +55,29 @@ class BaseDao(ABC):
     @abc.abstractmethod
     def collection(self) -> str:
         pass
+
+    @property
+    def indexes(self) -> list[IndexModel]:
+        """Indexes the DAO queries rely on. Created once per process, `createIndex` is idempotent."""
+        return []
+
+    def _ensure_indexes(self):
+        if self.collection in BaseDao._indexes_ready or not self.indexes:
+            return
+        with BaseDao._indexes_lock:
+            if self.collection in BaseDao._indexes_ready:
+                return
+            try:
+                with pymongo.timeout(INDEX_CREATION_TIMEOUT_SECONDS):
+                    self.db_connection.create_indexes(self.collection, self.indexes)
+            except PyMongoError as e:
+                # Queries still work without indexes, only slower: retry on the next DAO instance
+                logger.warning("Could not create indexes", extra={"collection": self.collection,
+                                                                  "error_type": type(e).__name__, "error": str(e)})
+                return
+            BaseDao._indexes_ready.add(self.collection)
+            logger.info("Indexes ensured", extra={"collection": self.collection,
+                                                  "indexes": [index.document["name"] for index in self.indexes]})
 
     def _build_validator(self) -> dict:
         properties = {}

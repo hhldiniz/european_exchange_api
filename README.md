@@ -72,6 +72,12 @@ Logs go to stdout as one JSON object per line. Set `LOG_FORMAT=text` for a human
 {"timestamp": "2026-12-06T01:01:31.285+00:00", "level": "INFO", "logger": "api.access", "message": "Request completed", "method": "GET", "path": "/history", "client_ip": "127.0.0.1", "status_code": 400, "duration_ms": 9.23, "request_id": "demo-1"}
 ```
 
+### Performance notes
+- **Indexes:** the API creates the MongoDB indexes it relies on at first use: `currency (historical_date desc, currency_code)` and `cache (is_valid, timestamp desc)`. `createIndex` is idempotent and is allowed by the `readWrite` role.
+- **Rate refresh:** rates are refreshed from the ECB at most once per hour. Each process remembers the cache expiry, so requests in between don't query the cache collection. Once the database holds recent data, refreshes download the 90-day file instead of the full ~8 MB history.
+- **Currency list:** `/currencies` keeps the upstream list in memory for 24 h. If the upstream is unreachable, it serves the last copy.
+- **Compression:** responses over 1 KB are gzip-compressed for clients that send `Accept-Encoding: gzip`.
+
 ### Running tests
 > pytest
 

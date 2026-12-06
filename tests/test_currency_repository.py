@@ -93,8 +93,11 @@ def test_valid_cache_reads_from_database(repository, database):
 
 
 def test_refresh_does_not_duplicate_stored_history(repository, database):
+    from repository.currency_repository import reset_cache_memo
+
     repository.get_all("EUR", None, None, None)
     database.cache.update_many({}, {"$set": {"is_valid": False}})
+    reset_cache_memo()
 
     repository.get_all("EUR", None, None, None)
 
@@ -132,3 +135,42 @@ def test_concurrent_requests_refresh_only_once(repository, database):
     assert errors == []
     assert len(repository.download_calls) == 1
     assert database.currency.count_documents({}) == 4
+
+
+def test_valid_cache_is_remembered_in_process(repository, database):
+    repository.get_latest("EUR", None)
+    # With the cache known to be valid in this process, the cache collection is not read again
+    database.cache.delete_many({})
+
+    repository.get_latest("EUR", None)
+
+    assert len(repository.download_calls) == 1
+
+
+def test_first_refresh_downloads_full_history(repository):
+    import constants
+
+    repository.get_latest("EUR", None)
+
+    assert repository.download_calls == [constants.history_all_time_url]
+
+
+def test_refresh_uses_90_days_file_when_database_is_recent(repository, database):
+    import constants
+    from repository.currency_repository import reset_cache_memo
+
+    recent = (datetime.date.today() - datetime.timedelta(days=3)).isoformat()
+    database.currency.insert_one({"currency_code": "USD", "rate": 1.1, "historical_date": recent,
+                                  "timestamp": 0.0, "friendly_name": "USD"})
+    reset_cache_memo()
+
+    repository.get_latest("EUR", None)
+
+    assert repository.download_calls == [constants.history_90_days_url]
+
+
+def test_indexes_are_created(repository, database):
+    repository.get_latest("EUR", None)
+
+    assert "historical_date_currency_code" in database.currency.index_information()
+    assert "is_valid_timestamp" in database.cache.index_information()
