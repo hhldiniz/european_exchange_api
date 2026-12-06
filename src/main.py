@@ -3,12 +3,14 @@ import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
+from api.health import router as health_router
 from api.routes import router
 from config import Config
 
 app = FastAPI(title="European Exchange API",
               description="Euro foreign exchange reference rates published by the European Central Bank")
 app.include_router(router)
+app.include_router(health_router)
 
 
 @app.exception_handler(ValueError)

@@ -1,5 +1,7 @@
 import inspect
 
+import pymongo
+
 from pymongo.database import Database
 from pymongo.results import InsertOneResult, InsertManyResult, UpdateResult, DeleteResult
 
@@ -72,3 +74,8 @@ class DatabaseConnection(metaclass=Singleton):
     def find_and_update(self, collection: str, condition: dict, data: dict):
         print(f"DatabaseConnection#find_and_update -> Finding and updating collection {collection}")
         return self.__database.get_collection(collection).find_one_and_update(condition, data)
+
+    def ping(self, timeout_seconds: float = 2.0) -> None:
+        """Raises a pymongo error when the database does not answer within `timeout_seconds`."""
+        with pymongo.timeout(timeout_seconds):
+            self.__database.command("ping")

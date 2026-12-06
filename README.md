@@ -38,6 +38,8 @@ Interactive docs are served at `/docs` and the OpenAPI schema at `/openapi.json`
 | `GET /latest` | `base` (default `EUR`), `symbols` (e.g. `USD,BRL`) | Rates of the latest available date |
 | `GET /history` | `start_at`, `end_at` (`YYYY-MM-DD`, required), `base`, `symbols` | Rates for every date in the range |
 | `GET /currencies` | | Currency list (XML) |
+| `GET /health` | | Liveness: `200 {"status": "ok"}` while the process is serving requests |
+| `GET /health/ready` | | Readiness: pings MongoDB (2 s timeout), `200` when reachable, otherwise `503` |
 
 Invalid parameters return `400`/`422`, and upstream failures return `502`.
 
@@ -46,7 +48,7 @@ Invalid parameters return `400`/`422`, and upstream failures return `502`.
 
 > docker run -p 8080:8080 -e ENVIRONMENT=PROD -e DB_URI="mongodb://host:27017" -e DB_NAME=euroapi european-exchange-api
 
-The image runs as a non-root user and listens on `0.0.0.0:$PORT` (default `8080`). It also has a healthcheck that requests `/openapi.json`. Pass the database settings with `-e` (or `--env-file .env`). Don't bake them into the image.
+The image runs as a non-root user and listens on `0.0.0.0:$PORT` (default `8080`). Its healthcheck calls `/health`, which doesn't depend on MongoDB, so a database outage doesn't mark the container unhealthy. Use `/health/ready` for readiness probes. Pass the database settings with `-e` (or `--env-file .env`). Don't bake them into the image.
 
 ### Running with Docker Compose (API + MongoDB)
 > docker compose up --build

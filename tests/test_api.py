@@ -92,4 +92,4 @@ def test_currencies_upstream_failure_is_bad_gateway(monkeypatch):
 
 def test_openapi_lists_endpoints():
     paths = TestClient(app).get("/openapi.json").json()["paths"]
-    assert {"/latest", "/history", "/currencies"} <= set(paths)
+    assert {"/latest", "/history", "/currencies", "/health", "/health/ready"} <= set(paths)
