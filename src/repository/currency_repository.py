@@ -1,4 +1,5 @@
 import datetime
+import logging
 import threading
 import xml.etree.ElementTree as ElementTree
 from typing import Optional
@@ -9,6 +10,8 @@ import constants
 from dao.currency_dao import CurrencyDao
 from model.currency import Currency
 from repository.cache_repository import CacheRepository
+
+logger = logging.getLogger(__name__)
 
 EURO_CURRENCY_CODE = "EUR"
 DATE_FORMAT = "%Y-%m-%d"
@@ -25,15 +28,14 @@ class CurrencyRepository:
 
     @staticmethod
     def _request_remote_data() -> ElementTree.Element:
-        print("CurrencyRepository#_request_remote_data -> Requesting remote data")
+        logger.info("Downloading ECB rates", extra={"url": constants.history_all_time_url})
         res = get(constants.history_all_time_url, timeout=REQUEST_TIMEOUT_SECONDS)
         res.raise_for_status()
-        print("CurrencyRepository#_request_remote_data -> Remote data requested")
+        logger.info("ECB rates downloaded", extra={"status_code": res.status_code, "bytes": len(res.content)})
         return ElementTree.fromstring(res.content)
 
     @staticmethod
     def _parse_xml_content(content: ElementTree.Element) -> [Currency]:
-        print("CurrencyRepository#_parse_xml_content -> Beginning xml parsing")
         currency_list = []
         timestamp = datetime.datetime.now().timestamp()
         for item in content.iter():
@@ -47,7 +49,7 @@ class CurrencyRepository:
                     continue
                 currency_list.append(Currency(currency_code=currency_code, rate=float(rate), historical_date=time,
                                               timestamp=timestamp, friendly_name=currency_code))
-        print(f"CurrencyRepository#_parse_xml_content -> Xml parsing completed ({len(currency_list)} records)")
+        logger.debug("ECB XML parsed", extra={"records": len(currency_list)})
         return currency_list
 
     @staticmethod
@@ -62,8 +64,6 @@ class CurrencyRepository:
     @staticmethod
     def filter_local_list(currency_data: [Currency], start_at: Optional[str], end_at: Optional[str],
                           symbols: Optional[list[str]]) -> [Currency]:
-        print(f"CurrencyRepository#filter_local_list -> Applying local data filter with params: "
-              f"start_at = {start_at}, end_at = {end_at}, symbols = {symbols}")
         start_date = CurrencyRepository.parse_date(start_at, "start_at")
         end_date = CurrencyRepository.parse_date(end_at, "end_at")
         symbol_set = {symbol.upper() for symbol in symbols} if symbols else None
@@ -81,7 +81,8 @@ class CurrencyRepository:
             return True
 
         result = [currency for currency in currency_data if check_currency(currency)]
-        print(f"CurrencyRepository#filter_local_list -> Local data filter complete ({len(result)} records)")
+        logger.debug("Rates filtered", extra={"start_at": start_at, "end_at": end_at, "symbols": symbols,
+                                              "input_records": len(currency_data), "records": len(result)})
         return result
 
     @staticmethod
@@ -92,8 +93,6 @@ class CurrencyRepository:
         rate 1 for each date. Input objects are never mutated. Duplicated (currency, date) records are collapsed.
         """
         base_currency_code = base_currency_code.upper()
-        print(f"CurrencyRepository#normalize_by_base -> Normalizing {len(currency_data)} records "
-              f"with base_currency_code = {base_currency_code}")
 
         by_date: dict[str, dict[str, Currency]] = {}
         for currency in currency_data:
@@ -110,7 +109,8 @@ class CurrencyRepository:
             rates[EURO_CURRENCY_CODE] = 1.0
             base_rate = rates.get(base_currency_code)
             if not base_rate:
-                print(f"CurrencyRepository#normalize_by_base -> No '{base_currency_code}' rate on {historical_date}")
+                logger.debug("Base currency missing on date, skipping it",
+                             extra={"base": base_currency_code, "historical_date": historical_date})
                 continue
             for code, rate in rates.items():
                 source = currencies.get(code)
@@ -119,24 +119,24 @@ class CurrencyRepository:
                                        historical_date=historical_date,
                                        timestamp=source.timestamp if source else any_currency.timestamp,
                                        friendly_name=source.friendly_name if source else code))
-        print("CurrencyRepository#normalize_by_base -> Currency data normalized")
+        logger.debug("Rates normalized", extra={"base": base_currency_code, "input_records": len(currency_data),
+                                                "records": len(result)})
         return result
 
     def _verify_and_update_cache(self) -> tuple[bool, Optional[list[Currency]]]:
-        print("CurrencyRepository#_verify_and_update_cache -> Checking cache data")
         if self._cache_repository.get_valid_cache().is_valid:
-            print("CurrencyRepository#_verify_and_update_cache -> Cache is valid")
+            logger.debug("Cache is valid")
             return False, None
 
         with _refresh_lock:
             # Another request may have refreshed the data while this one waited for the lock
             if self._cache_repository.get_valid_cache().is_valid:
-                print("CurrencyRepository#_verify_and_update_cache -> Cache refreshed by another request")
+                logger.info("Cache was refreshed by another request")
                 return False, None
             return self._refresh()
 
     def _refresh(self) -> tuple[bool, list[Currency]]:
-        print("CurrencyRepository#_refresh -> Cache is invalid, refreshing data")
+        logger.info("Cache expired or missing, refreshing rates")
         currency_data = self._parse_xml_content(self._request_remote_data())
         # Only store dates that are not in the database yet, otherwise each refresh would duplicate the whole history
         latest_stored_date = self._currency_dao.select_latest_historical_date()
@@ -144,6 +144,9 @@ class CurrencyRepository:
                              if latest_stored_date is None or currency.historical_date > latest_stored_date]
         self._currency_dao.insert(*new_currency_data)
         self._cache_repository.update_cache()
+        logger.info("Rates refreshed", extra={"downloaded_records": len(currency_data),
+                                              "stored_records": len(new_currency_data),
+                                              "latest_stored_date": latest_stored_date})
         return True, currency_data
 
     def _normalize_and_filter(self, base_currency_code: str, currency_data: [Currency],
@@ -164,15 +167,15 @@ class CurrencyRepository:
         # Fail fast on malformed dates
         self.parse_date(start_at, "start_at")
         self.parse_date(end_at, "end_at")
-        print(f"CurrencyRepository#get_all -> base_currency_code = {base_currency_code}, "
-              f"start_at = {start_at}, end_at = {end_at}, symbols = {symbols}")
+        logger.debug("Getting historical rates", extra={"base": base_currency_code, "start_at": start_at,
+                                                        "end_at": end_at, "symbols": symbols})
 
         refreshed, currency_data = self._verify_and_update_cache()
         if refreshed:
-            print("CurrencyRepository#get_all -> Using freshly downloaded data")
+            logger.debug("Using freshly downloaded rates")
             currency_data = self.filter_local_list(currency_data, start_at, end_at, None)
         else:
-            print("CurrencyRepository#get_all -> Retrieving data from the database")
+            logger.debug("Reading rates from the database")
             filters = self._symbols_db_filter(base_currency_code, symbols)
             date_filter = {}
             if start_at:
@@ -187,7 +190,7 @@ class CurrencyRepository:
     def get_latest(self, base_currency_code: str, symbols: Optional[list[str]]) -> [Currency]:
         base_currency_code = base_currency_code.upper()
         symbols = [symbol.upper() for symbol in symbols] if symbols else None
-        print(f"CurrencyRepository#get_latest -> base_currency_code = {base_currency_code}, symbols = {symbols}")
+        logger.debug("Getting latest rates", extra={"base": base_currency_code, "symbols": symbols})
 
         refreshed, currency_data = self._verify_and_update_cache()
         if refreshed:
@@ -205,13 +208,13 @@ class CurrencyRepository:
         return self._normalize_and_filter(base_currency_code, currency_data, symbols)
 
     def insert(self, *currency):
-        print(f"CurrencyRepository#insert -> Inserting {len(currency)} objects")
+        logger.debug("Inserting currencies", extra={"count": len(currency)})
         self._currency_dao.insert(*currency)
 
     def delete(self, *currency):
-        print(f"CurrencyRepository#delete -> Deleting {len(currency)} objects")
+        logger.debug("Deleting currencies", extra={"count": len(currency)})
         self._currency_dao.delete(*currency)
 
     def select_one(self, ftr: dict) -> Optional[Currency]:
-        print(f"CurrencyRepository#select_one -> Retrieving one object with filter {ftr}")
+        logger.debug("Selecting one currency", extra={"filter": ftr})
         return self._currency_dao.select_one(ftr)

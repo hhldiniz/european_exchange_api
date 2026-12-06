@@ -1,7 +1,11 @@
+import logging
+
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from util.db_connection import DatabaseConnection
+
+logger = logging.getLogger(__name__)
 
 DATABASE_PING_TIMEOUT_SECONDS = 2.0
 
@@ -25,6 +29,6 @@ def readiness() -> JSONResponse:
         # Created inside the try block: a missing configuration (e.g. DB_URI) must report 503, not crash with 500
         get_database_connection().ping(DATABASE_PING_TIMEOUT_SECONDS)
     except Exception as e:
-        print(f"health#readiness -> Database check failed: {type(e).__name__}: {e}")
+        logger.warning("Database readiness check failed", extra={"error_type": type(e).__name__, "error": str(e)})
         return JSONResponse(status_code=503, content={"status": "unavailable", "database": type(e).__name__})
     return JSONResponse(content={"status": "ok", "database": "ok"})

@@ -1,3 +1,4 @@
+import logging
 from typing import Optional
 
 import pymongo
@@ -5,6 +6,8 @@ from pymongo.results import InsertManyResult, DeleteResult, UpdateResult, Insert
 
 from dao.base_dao import BaseDao
 from model.currency import Currency
+
+logger = logging.getLogger(__name__)
 
 
 class CurrencyDao(BaseDao):
@@ -19,7 +22,7 @@ class CurrencyDao(BaseDao):
             return self.db_connection.insert_many(self.collection,
                                                   [this_currency.to_dict() for this_currency in currency])
         else:
-            print("CurrencyDao#insert: Nothing to insert")
+            logger.debug("Nothing to insert", extra={"collection": self.collection})
             return None
 
     def delete(self, *currency: Currency) -> [DeleteResult, None]:
@@ -32,13 +35,13 @@ class CurrencyDao(BaseDao):
                 {'currency_code': this_currency.currency_code, 'historical_date': this_currency.historical_date}
                 for this_currency in currency]})
         else:
-            print("CurrencyDao#delete: Nothing to delete")
+            logger.debug("Nothing to delete", extra={"collection": self.collection})
             return None
 
     def update(self, *currency: Currency) -> [UpdateResult]:
         super().update(*currency)
         if not currency:
-            print("CurrencyDao#update: Nothing to update")
+            logger.debug("Nothing to update", extra={"collection": self.collection})
         return [self.db_connection.update_one(self.collection,
                                               {'currency_code': this_currency.currency_code,
                                                'historical_date': this_currency.historical_date},

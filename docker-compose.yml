@@ -13,6 +13,8 @@ services:
       ENVIRONMENT: PROD
       DB_URI: mongodb://mongo:27017
       DB_NAME: ${DB_NAME:-euroapi}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
     depends_on:
       mongo:
         condition: service_healthy
