@@ -5,7 +5,7 @@ resource "mongodbatlas_project" "atlas_project" {
 
 resource "mongodbatlas_database_user" "mongo_user" {
   project_id         = mongodbatlas_project.atlas_project.id
-  username           = "backend"
+  username           = var.mongo_db_user
   password           = var.mongo_db_password
   auth_database_name = "admin"
 

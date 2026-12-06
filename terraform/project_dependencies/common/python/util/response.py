@@ -15,8 +15,10 @@ class Response:
             "body": self.body
         }
 
+
 class CommonHeaders(enum.Enum):
     ContentType = "Content-Type"
+
 
 class ResponseCodes(enum.Enum):
     Status200 = (200, "OK")

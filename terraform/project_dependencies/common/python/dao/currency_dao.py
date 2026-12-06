@@ -1,5 +1,6 @@
-from typing import Generator
+from typing import Optional
 
+import pymongo
 from pymongo.results import InsertManyResult, DeleteResult, UpdateResult, InsertOneResult
 
 from dao.base_dao import BaseDao
@@ -12,47 +13,48 @@ class CurrencyDao(BaseDao):
 
     def insert(self, *currency: Currency) -> [InsertOneResult, InsertManyResult, None]:
         super().insert(*currency)
-        if currency.__len__() == 1:
+        if len(currency) == 1:
             return self.db_connection.insert(self.collection, currency[0].to_dict())
-        elif currency.__len__() > 1:
+        elif len(currency) > 1:
             return self.db_connection.insert_many(self.collection,
-                                                  list(map(lambda this_currency: this_currency.to_dict(), currency)))
+                                                  [this_currency.to_dict() for this_currency in currency])
         else:
             print("CurrencyDao#insert: Nothing to insert")
             return None
 
     def delete(self, *currency: Currency) -> [DeleteResult, None]:
         super().delete(*currency)
-        if currency.__len__() == 1:
-            return self.db_connection.delete_one(self.collection, {'currency_code': currency[0].currency_code})
-        elif currency.__len__() > 1:
-            return self.db_connection.delete_many(self.collection,
-                                                  {'currency_code': {
-                                                      "$set": list(
-                                                          map(lambda this_currency: this_currency.currency_code,
-                                                              currency))}})
+        if len(currency) == 1:
+            return self.db_connection.delete_one(self.collection, {'currency_code': currency[0].currency_code,
+                                                                   'historical_date': currency[0].historical_date})
+        elif len(currency) > 1:
+            return self.db_connection.delete_many(self.collection, {'$or': [
+                {'currency_code': this_currency.currency_code, 'historical_date': this_currency.historical_date}
+                for this_currency in currency]})
         else:
             print("CurrencyDao#delete: Nothing to delete")
             return None
 
-    def update(self, *currency: Currency) -> Generator[UpdateResult, None, None]:
+    def update(self, *currency: Currency) -> [UpdateResult]:
         super().update(*currency)
-        if currency.__len__() == 1:
-            yield self.db_connection.update_one(self.collection, {'currency_code': currency[0].currency_code},
-                                                currency[0].to_dict())
-        elif currency.__len__() > 1:
-            for l_currency in currency:
-                self.update(l_currency)
-        else:
+        if not currency:
             print("CurrencyDao#update: Nothing to update")
+        return [self.db_connection.update_one(self.collection,
+                                              {'currency_code': this_currency.currency_code,
+                                               'historical_date': this_currency.historical_date},
+                                              this_currency.to_dict())
+                for this_currency in currency]
 
-    def select_one(self, ftr: dict, sort_by: [list[tuple], tuple, str, None] = None) -> Currency:
-        return Currency().from_dict(self.db_connection.select_one(self.collection, ftr, sort_by))
+    def select_one(self, ftr: dict, sort_by: [list[tuple], tuple, str, None] = None) -> Optional[Currency]:
+        data = self.db_connection.select_one(self.collection, ftr, sort_by)
+        return Currency().from_dict(data) if data is not None else None
+
+    def select_latest_historical_date(self) -> Optional[str]:
+        data = self.db_connection.select_one(self.collection, {}, ('historical_date', pymongo.DESCENDING))
+        return data["historical_date"] if data is not None else None
 
     def select_many(self, ftr: dict) -> [Currency]:
-        return list(
-            map(lambda obj: Currency(obj["currency_code"], obj["rate"], obj["historical_date"], obj["timestamp"],
-                                     obj["friendly_name"]), self.db_connection.select_many(self.collection, ftr)))
+        return [Currency().from_dict(obj) for obj in self.db_connection.select_many(self.collection, ftr)]
 
     @property
     def schema(self) -> dict:
@@ -62,8 +64,7 @@ class CurrencyDao(BaseDao):
                 'length': 3,
                 'required': True,
                 'coerce': str.upper,
-                'nullable': False,
-                'unique': True
+                'nullable': False
             },
             'rate': {
                 'type': 'double',

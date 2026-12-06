@@ -19,3 +19,8 @@ terraform/.terraform/providers/registry.terraform.io/mongodb/mongodbatlas/1.4.5/
 terraform/.terraform/providers/registry.terraform.io/mongodb/mongodbatlas/1.4.5/linux_amd64/LICENSE
 terraform/.terraform/providers/registry.terraform.io/mongodb/mongodbatlas/1.4.5/linux_amd64/README.md
 terraform/.terraform/providers/registry.terraform.io/mongodb/mongodbatlas/1.4.5/linux_amd64/terraform-provider-mongodbatlas_v1.4.5
+
+# python
+__pycache__/
+*.py[cod]
+.pytest_cache/

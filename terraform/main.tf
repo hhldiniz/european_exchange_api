@@ -21,6 +21,8 @@ module "cotacaodireta_aws_iam_user" {
     "ssm:GetParametersByPath"
   ]
   allowed_user_resources = [
-    "arn:aws:ssm:*:*:parameter/*"
+    "arn:aws:ssm:*:*:parameter/*",
+    module.sns_trigger_get_currencies_lambda.sns_topic_arn,
+    module.sns_trigger_get_currency_history_lambda.sns_topic_arn
   ]
 }

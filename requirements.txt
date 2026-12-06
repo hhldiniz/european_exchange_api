@@ -1,0 +1,2 @@
+-r terraform/project_dependencies/common/requirements.txt
+-r terraform/project_dependencies/history/requirements.txt

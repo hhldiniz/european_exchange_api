@@ -14,21 +14,24 @@ resource "aws_internet_gateway" "internet_gateway" {
 resource "aws_nat_gateway" "nat_gateway" {
   subnet_id     = module.lambda_public_subnet.subnet_id
   allocation_id = aws_eip.nat_eip.id
+  depends_on    = [aws_internet_gateway.internet_gateway]
 }
 
+# Private subnet (Lambda functions) reaches the internet through the NAT gateway
 resource "aws_route_table" "private" {
   vpc_id = module.vpc.vpc_id
   route {
-    cidr_block = "0.0.0.0/0"
-    gateway_id = aws_nat_gateway.nat_gateway.id
+    cidr_block     = "0.0.0.0/0"
+    nat_gateway_id = aws_nat_gateway.nat_gateway.id
   }
 }
 
+# Public subnet (NAT gateway) reaches the internet through the internet gateway
 resource "aws_route_table" "public" {
   vpc_id = module.vpc.vpc_id
   route {
     cidr_block = "0.0.0.0/0"
-    gateway_id = aws_nat_gateway.nat_gateway.id
+    gateway_id = aws_internet_gateway.internet_gateway.id
   }
 }
 
