@@ -1,5 +1,3 @@
-from urllib.parse import quote_plus
-
 import pymongo
 from pymongo import MongoClient
 
@@ -9,10 +7,13 @@ from util.providers.base_database_provider import BaseDatabaseProvider
 
 class RemoteDatabaseProvider(BaseDatabaseProvider):
     def get_connection(self) -> MongoClient:
-        # Credentials must be percent-escaped, otherwise characters like '@', ':' or '/' break the connection URI
-        user = quote_plus(Config.DB_USER.value or "")
-        password = quote_plus(Config.DB_PASSWORD.value or "")
-        connection = pymongo.MongoClient(
-            f"mongodb+srv://{user}:{password}@exhange-api-cluster.9wao9.mongodb.net/"
-            f"?retryWrites=true&w=majority&appName=exhange-api-cluster")
-        return connection
+        """Connects to the MongoDB instance given by the DB_URI environment variable.
+
+        DB_USER and DB_PASSWORD are optional and passed separately, so they never need to be escaped in the URI.
+        """
+        if not Config.DB_URI.value:
+            raise RuntimeError("DB_URI environment variable must be set to connect to a remote database")
+        credentials = {}
+        if Config.DB_USER.value:
+            credentials = {"username": Config.DB_USER.value, "password": Config.DB_PASSWORD.value}
+        return pymongo.MongoClient(Config.DB_URI.value, **credentials)
