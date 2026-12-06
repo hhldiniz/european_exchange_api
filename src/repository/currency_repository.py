@@ -1,4 +1,5 @@
 import datetime
+import threading
 import xml.etree.ElementTree as ElementTree
 from typing import Optional
 
@@ -12,6 +13,9 @@ from repository.cache_repository import CacheRepository
 EURO_CURRENCY_CODE = "EUR"
 DATE_FORMAT = "%Y-%m-%d"
 REQUEST_TIMEOUT_SECONDS = 20
+
+# Serializes refreshes so concurrent requests on an expired cache download and store the data only once
+_refresh_lock = threading.Lock()
 
 
 class CurrencyRepository:
@@ -124,7 +128,15 @@ class CurrencyRepository:
             print("CurrencyRepository#_verify_and_update_cache -> Cache is valid")
             return False, None
 
-        print("CurrencyRepository#_verify_and_update_cache -> Cache is invalid, refreshing data")
+        with _refresh_lock:
+            # Another request may have refreshed the data while this one waited for the lock
+            if self._cache_repository.get_valid_cache().is_valid:
+                print("CurrencyRepository#_verify_and_update_cache -> Cache refreshed by another request")
+                return False, None
+            return self._refresh()
+
+    def _refresh(self) -> tuple[bool, list[Currency]]:
+        print("CurrencyRepository#_refresh -> Cache is invalid, refreshing data")
         currency_data = self._parse_xml_content(self._request_remote_data())
         # Only store dates that are not in the database yet, otherwise each refresh would duplicate the whole history
         latest_stored_date = self._currency_dao.select_latest_historical_date()

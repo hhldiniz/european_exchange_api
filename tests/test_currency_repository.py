@@ -8,28 +8,13 @@ from model.currency import Currency
 from repository.cache_repository import CacheRepository
 from repository.currency_repository import CurrencyRepository
 
-ECB_XML = """<?xml version="1.0" encoding="UTF-8"?>
-<gesmes:Envelope xmlns:gesmes="http://www.gesmes.org/xml/2002-08-01"
-                 xmlns="http://www.ecb.int/vocabulary/2002-08-01/eurofxref">
-  <Cube>
-    <Cube time="2024-12-02">
-      <Cube currency="USD" rate="1.2"/>
-      <Cube currency="BRL" rate="6.0"/>
-    </Cube>
-    <Cube time="2024-01-15">
-      <Cube currency="USD" rate="1.1"/>
-      <Cube currency="BRL" rate="5.5"/>
-    </Cube>
-  </Cube>
-</gesmes:Envelope>"""
-
 
 def _rates(currencies):
     return {(c.currency_code, c.historical_date): round(c.rate, 6) for c in currencies}
 
 
-def test_parse_xml_content():
-    currencies = CurrencyRepository._parse_xml_content(ElementTree.fromstring(ECB_XML))
+def test_parse_xml_content(ecb_xml):
+    currencies = CurrencyRepository._parse_xml_content(ElementTree.fromstring(ecb_xml))
     assert _rates(currencies) == {("USD", "2024-12-02"): 1.2, ("BRL", "2024-12-02"): 6.0,
                                   ("USD", "2024-01-15"): 1.1, ("BRL", "2024-01-15"): 5.5}
 
@@ -89,20 +74,6 @@ def test_cache_expiration():
     assert CacheRepository.is_expired(day_old, now)
 
 
-@pytest.fixture
-def repository(database, monkeypatch):
-    calls = []
-
-    def fake_request():
-        calls.append(1)
-        return ElementTree.fromstring(ECB_XML)
-
-    monkeypatch.setattr(CurrencyRepository, "_request_remote_data", staticmethod(fake_request))
-    repo = CurrencyRepository()
-    repo.download_calls = calls
-    return repo
-
-
 def test_empty_database_triggers_download(repository, database):
     result = repository.get_all("EUR", "2024-01-01", "2024-01-31", ["USD"])
 
@@ -137,3 +108,27 @@ def test_get_latest(repository, database):
     assert _rates(repository.get_latest("EUR", None)) == {("USD", "2024-12-02"): 1.2, ("BRL", "2024-12-02"): 6.0,
                                                           ("EUR", "2024-12-02"): 1.0}
     assert len(repository.download_calls) == 1
+
+
+def test_concurrent_requests_refresh_only_once(repository, database):
+    import threading
+
+    barrier = threading.Barrier(4)
+    errors = []
+
+    def call():
+        try:
+            barrier.wait()
+            repository.get_latest("EUR", None)
+        except Exception as e:  # pragma: no cover - surfaced by the assertion below
+            errors.append(e)
+
+    threads = [threading.Thread(target=call) for _ in range(4)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    assert errors == []
+    assert len(repository.download_calls) == 1
+    assert database.currency.count_documents({}) == 4

@@ -2,8 +2,9 @@
 Api based on exchange.io api functionalities made from scratch. You can found more about this api on [Exchange Rates Api Site](https://exchangeratesapi.io/)
 
 ### Project structure
-- `src/`: application code. Add it to `PYTHONPATH`, because modules import each other from that root (e.g. `from repository.currency_repository import CurrencyRepository`)
-    - `handlers/`: entry points (`history.get_history_lambda_handler`, `currency.get_currencies_lambda_handler`)
+- `src/`: application code. Add it to `PYTHONPATH` (or use `--app-dir src`), because modules import each other from that root (e.g. `from repository.currency_repository import CurrencyRepository`)
+    - `main.py`: FastAPI application
+    - `api/`: routes and response schemas
     - `repository/`, `dao/`, `model/`: data access to MongoDB and the ECB rates
     - `util/`: database connection and providers, responses, helpers
 - `tests/`: unit tests
@@ -16,12 +17,30 @@ Api based on exchange.io api functionalities made from scratch. You can found mo
 - Setting up envs
     - The application reads its configuration from these environment variables:
         ```
+        HOST = "127.0.0.1"                   # address the server binds to (use 0.0.0.0 inside containers)
+        PORT = "8080"
         ENVIRONMENT = "PROD"                 # any other value uses a local MongoDB at mongodb://localhost:27017
         DB_URI = "mongodb://host:27017"      # MongoDB connection string, required when ENVIRONMENT is PROD
         DB_USER = "user"                     # optional, if the credentials are not part of DB_URI
         DB_PASSWORD = "password"             # optional
         DB_NAME = "name"
         ```
+### Running the API
+> uvicorn --app-dir src main:app --reload
+
+or, using `HOST` and `PORT`:
+> cd src && python main.py
+
+Interactive docs are served at `/docs` and the OpenAPI schema at `/openapi.json`.
+
+| Endpoint | Query parameters | Description |
+|---|---|---|
+| `GET /latest` | `base` (default `EUR`), `symbols` (e.g. `USD,BRL`) | Rates of the latest available date |
+| `GET /history` | `start_at`, `end_at` (`YYYY-MM-DD`, required), `base`, `symbols` | Rates for every date in the range |
+| `GET /currencies` | | Currency list (XML) |
+
+Invalid parameters return `400`/`422`, and upstream failures return `502`.
+
 ### Running tests
 > pytest
 
