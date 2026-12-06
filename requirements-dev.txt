@@ -1,4 +1,4 @@
 -r requirements.txt
-httpx==0.29.0
+httpx2==2.18.0
 mongomock
 pytest
