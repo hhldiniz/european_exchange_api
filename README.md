@@ -41,6 +41,13 @@ Interactive docs are served at `/docs` and the OpenAPI schema at `/openapi.json`
 
 Invalid parameters return `400`/`422`, and upstream failures return `502`.
 
+### Running with Docker
+> docker build -t european-exchange-api .
+
+> docker run -p 8080:8080 -e ENVIRONMENT=PROD -e DB_URI="mongodb://host:27017" -e DB_NAME=euroapi european-exchange-api
+
+The image runs as a non-root user and listens on `0.0.0.0:$PORT` (default `8080`). It also has a healthcheck that requests `/openapi.json`. Pass the database settings with `-e` (or `--env-file .env`). Don't bake them into the image.
+
 ### Running tests
 > pytest
 
