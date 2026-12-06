@@ -1,6 +1,13 @@
 ## Exchange Api 
 Api based on exchange.io api functionalities made from scratch. You can found more about this api on [Exchange Rates Api Site](https://exchangeratesapi.io/)
 
+### Project structure
+- `src/`: application code. Add it to `PYTHONPATH`, because modules import each other from that root (e.g. `from repository.currency_repository import CurrencyRepository`)
+    - `handlers/`: entry points (`history.get_history_lambda_handler`, `currency.get_currencies_lambda_handler`)
+    - `repository/`, `dao/`, `model/`: data access to MongoDB and the ECB rates
+    - `util/`: database connection and providers, responses, helpers
+- `tests/`: unit tests
+
 ### Requirements
 - Python 3.10+
 ### Instructions Development
@@ -17,3 +24,5 @@ Api based on exchange.io api functionalities made from scratch. You can found mo
         ```
 ### Running tests
 > pytest
+
+`pytest.ini` already adds `src/` to the import path.

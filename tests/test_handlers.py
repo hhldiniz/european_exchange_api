@@ -1,7 +1,7 @@
 import json
 
-import history
-from currency import get_currencies
+from handlers import history
+from handlers.currency import get_currencies
 
 
 def _sns_event(message: dict) -> dict:

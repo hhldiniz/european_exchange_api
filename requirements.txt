@@ -1,2 +1,2 @@
--r terraform/project_dependencies/common/requirements.txt
--r terraform/project_dependencies/history/requirements.txt
+pymongo==4.18.3
+requests==2.34.2
