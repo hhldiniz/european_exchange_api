@@ -25,5 +25,7 @@ class CacheRepository:
             self._cache_dao.update(last_available_cache)
         return last_available_cache
 
-    def update_cache(self):
-        self._cache_dao.insert(Cache())
+    def update_cache(self) -> Cache:
+        cache = Cache()
+        self._cache_dao.insert(cache)
+        return cache

@@ -1,6 +1,7 @@
 import datetime
 import logging
 import threading
+import time
 import xml.etree.ElementTree as ElementTree
 from typing import Optional
 
@@ -9,7 +10,8 @@ from requests import get
 import constants
 from dao.currency_dao import CurrencyDao
 from model.currency import Currency
-from repository.cache_repository import CacheRepository
+from model.cache import Cache
+from repository.cache_repository import CACHE_TTL, CacheRepository
 
 logger = logging.getLogger(__name__)
 
@@ -17,8 +19,24 @@ EURO_CURRENCY_CODE = "EUR"
 DATE_FORMAT = "%Y-%m-%d"
 REQUEST_TIMEOUT_SECONDS = 20
 
+# The 90 days file covers about 64 business days; use it while the stored history is newer than this
+INCREMENTAL_REFRESH_MAX_AGE = datetime.timedelta(days=60)
+
 # Serializes refreshes so concurrent requests on an expired cache download and store the data only once
 _refresh_lock = threading.Lock()
+# Epoch time until which this process knows the cache is valid, so valid-cache checks skip the database
+_cache_valid_until = 0.0
+
+
+def _remember_valid_cache(cache: Cache) -> None:
+    global _cache_valid_until
+    _cache_valid_until = cache.timestamp + CACHE_TTL.total_seconds()
+
+
+def reset_cache_memo() -> None:
+    """Forgets the in-process cache validity, so the next request checks the database again."""
+    global _cache_valid_until
+    _cache_valid_until = 0.0
 
 
 class CurrencyRepository:
@@ -27,9 +45,9 @@ class CurrencyRepository:
         self._cache_repository = CacheRepository()
 
     @staticmethod
-    def _request_remote_data() -> ElementTree.Element:
-        logger.info("Downloading ECB rates", extra={"url": constants.history_all_time_url})
-        res = get(constants.history_all_time_url, timeout=REQUEST_TIMEOUT_SECONDS)
+    def _request_remote_data(url: str) -> ElementTree.Element:
+        logger.info("Downloading ECB rates", extra={"url": url})
+        res = get(url, timeout=REQUEST_TIMEOUT_SECONDS)
         res.raise_for_status()
         logger.info("ECB rates downloaded", extra={"status_code": res.status_code, "bytes": len(res.content)})
         return ElementTree.fromstring(res.content)
@@ -64,19 +82,20 @@ class CurrencyRepository:
     @staticmethod
     def filter_local_list(currency_data: [Currency], start_at: Optional[str], end_at: Optional[str],
                           symbols: Optional[list[str]]) -> [Currency]:
+        # Dates are validated once and then compared as ISO strings (YYYY-MM-DD sorts lexicographically), instead of
+        # parsing the date of every record
         start_date = CurrencyRepository.parse_date(start_at, "start_at")
         end_date = CurrencyRepository.parse_date(end_at, "end_at")
+        start_iso = start_date.isoformat() if start_date else None
+        end_iso = end_date.isoformat() if end_date else None
         symbol_set = {symbol.upper() for symbol in symbols} if symbols else None
 
         def check_currency(currency: Currency) -> bool:
             if symbol_set is not None and currency.currency_code not in symbol_set:
                 return False
-            if start_date is None and end_date is None:
-                return True
-            historical_date = datetime.datetime.strptime(currency.historical_date, DATE_FORMAT).date()
-            if start_date is not None and historical_date < start_date:
+            if start_iso is not None and currency.historical_date < start_iso:
                 return False
-            if end_date is not None and historical_date > end_date:
+            if end_iso is not None and currency.historical_date > end_iso:
                 return False
             return True
 
@@ -123,31 +142,45 @@ class CurrencyRepository:
                                                 "records": len(result)})
         return result
 
-    def _verify_and_update_cache(self) -> tuple[bool, Optional[list[Currency]]]:
-        if self._cache_repository.get_valid_cache().is_valid:
+    def _ensure_fresh_data(self) -> None:
+        """Refreshes the stored rates from the ECB when the cache expired. Afterwards the database is up to date."""
+        if time.time() < _cache_valid_until:
+            return
+        cache = self._cache_repository.get_valid_cache()
+        if cache.is_valid:
             logger.debug("Cache is valid")
-            return False, None
+            _remember_valid_cache(cache)
+            return
 
         with _refresh_lock:
             # Another request may have refreshed the data while this one waited for the lock
-            if self._cache_repository.get_valid_cache().is_valid:
+            if time.time() < _cache_valid_until:
+                return
+            cache = self._cache_repository.get_valid_cache()
+            if cache.is_valid:
                 logger.info("Cache was refreshed by another request")
-                return False, None
-            return self._refresh()
+                _remember_valid_cache(cache)
+                return
+            _remember_valid_cache(self._refresh())
 
-    def _refresh(self) -> tuple[bool, list[Currency]]:
+    def _refresh(self) -> Cache:
         logger.info("Cache expired or missing, refreshing rates")
-        currency_data = self._parse_xml_content(self._request_remote_data())
-        # Only store dates that are not in the database yet, otherwise each refresh would duplicate the whole history
         latest_stored_date = self._currency_dao.select_latest_historical_date()
+        recent_threshold = (datetime.date.today() - INCREMENTAL_REFRESH_MAX_AGE).isoformat()
+        # The full history is ~8 MB and ~200k records; once the database is up to date the 90 days file is enough
+        incremental = latest_stored_date is not None and latest_stored_date >= recent_threshold
+        url = constants.history_90_days_url if incremental else constants.history_all_time_url
+        currency_data = self._parse_xml_content(self._request_remote_data(url))
+        # Only store dates that are not in the database yet, otherwise each refresh would duplicate the history
         new_currency_data = [currency for currency in currency_data
                              if latest_stored_date is None or currency.historical_date > latest_stored_date]
         self._currency_dao.insert(*new_currency_data)
-        self._cache_repository.update_cache()
-        logger.info("Rates refreshed", extra={"downloaded_records": len(currency_data),
+        cache = self._cache_repository.update_cache()
+        logger.info("Rates refreshed", extra={"source": "90_days" if incremental else "full_history",
+                                              "downloaded_records": len(currency_data),
                                               "stored_records": len(new_currency_data),
                                               "latest_stored_date": latest_stored_date})
-        return True, currency_data
+        return cache
 
     def _normalize_and_filter(self, base_currency_code: str, currency_data: [Currency],
                               symbols: Optional[list[str]]) -> [Currency]:
@@ -170,21 +203,16 @@ class CurrencyRepository:
         logger.debug("Getting historical rates", extra={"base": base_currency_code, "start_at": start_at,
                                                         "end_at": end_at, "symbols": symbols})
 
-        refreshed, currency_data = self._verify_and_update_cache()
-        if refreshed:
-            logger.debug("Using freshly downloaded rates")
-            currency_data = self.filter_local_list(currency_data, start_at, end_at, None)
-        else:
-            logger.debug("Reading rates from the database")
-            filters = self._symbols_db_filter(base_currency_code, symbols)
-            date_filter = {}
-            if start_at:
-                date_filter['$gte'] = start_at
-            if end_at:
-                date_filter['$lte'] = end_at
-            if date_filter:
-                filters['historical_date'] = date_filter
-            currency_data = self._currency_dao.select_many(filters)
+        self._ensure_fresh_data()
+        filters = self._symbols_db_filter(base_currency_code, symbols)
+        date_filter = {}
+        if start_at:
+            date_filter['$gte'] = start_at
+        if end_at:
+            date_filter['$lte'] = end_at
+        if date_filter:
+            filters['historical_date'] = date_filter
+        currency_data = self._currency_dao.select_many(filters)
         return self._normalize_and_filter(base_currency_code, currency_data, symbols)
 
     def get_latest(self, base_currency_code: str, symbols: Optional[list[str]]) -> [Currency]:
@@ -192,19 +220,13 @@ class CurrencyRepository:
         symbols = [symbol.upper() for symbol in symbols] if symbols else None
         logger.debug("Getting latest rates", extra={"base": base_currency_code, "symbols": symbols})
 
-        refreshed, currency_data = self._verify_and_update_cache()
-        if refreshed:
-            if not currency_data:
-                return []
-            latest_date = max(currency.historical_date for currency in currency_data)
-            currency_data = [currency for currency in currency_data if currency.historical_date == latest_date]
-        else:
-            latest_date = self._currency_dao.select_latest_historical_date()
-            if latest_date is None:
-                return []
-            filters = self._symbols_db_filter(base_currency_code, symbols)
-            filters['historical_date'] = latest_date
-            currency_data = self._currency_dao.select_many(filters)
+        self._ensure_fresh_data()
+        latest_date = self._currency_dao.select_latest_historical_date()
+        if latest_date is None:
+            return []
+        filters = self._symbols_db_filter(base_currency_code, symbols)
+        filters['historical_date'] = latest_date
+        currency_data = self._currency_dao.select_many(filters)
         return self._normalize_and_filter(base_currency_code, currency_data, symbols)
 
     def insert(self, *currency):

@@ -2,6 +2,7 @@ import logging
 from typing import Optional
 
 import pymongo
+from pymongo import IndexModel
 from pymongo.results import InsertManyResult, DeleteResult, UpdateResult, InsertOneResult
 
 from dao.base_dao import BaseDao
@@ -48,16 +49,27 @@ class CurrencyDao(BaseDao):
                                               this_currency.to_dict())
                 for this_currency in currency]
 
+    # `_id` is never used and decoding ObjectIds is a measurable part of reading large ranges
+    _PROJECTION = {'_id': 0}
+
     def select_one(self, ftr: dict, sort_by: [list[tuple], tuple, str, None] = None) -> Optional[Currency]:
-        data = self.db_connection.select_one(self.collection, ftr, sort_by)
+        data = self.db_connection.select_one(self.collection, ftr, sort_by, projection=self._PROJECTION)
         return Currency().from_dict(data) if data is not None else None
 
     def select_latest_historical_date(self) -> Optional[str]:
-        data = self.db_connection.select_one(self.collection, {}, ('historical_date', pymongo.DESCENDING))
+        # Served by the (historical_date, currency_code) index: reads a single index entry
+        data = self.db_connection.select_one(self.collection, {}, ('historical_date', pymongo.DESCENDING),
+                                             projection={'_id': 0, 'historical_date': 1})
         return data["historical_date"] if data is not None else None
 
     def select_many(self, ftr: dict) -> [Currency]:
-        return [Currency().from_dict(obj) for obj in self.db_connection.select_many(self.collection, ftr)]
+        return [Currency().from_dict(obj)
+                for obj in self.db_connection.select_many(self.collection, ftr, projection=self._PROJECTION)]
+
+    @property
+    def indexes(self) -> list[IndexModel]:
+        return [IndexModel([('historical_date', pymongo.DESCENDING), ('currency_code', pymongo.ASCENDING)],
+                           name='historical_date_currency_code')]
 
     @property
     def schema(self) -> dict:

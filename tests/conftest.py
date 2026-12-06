@@ -27,10 +27,25 @@ class _FakeProvider:
         return self._database
 
 
+@pytest.fixture(autouse=True)
+def isolated_currencies_cache():
+    from api.routes import clear_currencies_cache
+
+    clear_currencies_cache()
+    yield
+    clear_currencies_cache()
+
+
 @pytest.fixture
 def database(monkeypatch):
+    from dao.base_dao import BaseDao
+    from repository.currency_repository import reset_cache_memo
     from util import db_connection
     from util.singleton import Singleton
+
+    # Process-level caches must not leak between tests that use different databases
+    BaseDao._indexes_ready.clear()
+    reset_cache_memo()
 
     db = mongomock.MongoClient().get_database("test")
     create_collection = db.create_collection
@@ -40,6 +55,8 @@ def database(monkeypatch):
     Singleton._instances.pop(db_connection.DatabaseConnection, None)
     yield db
     Singleton._instances.pop(db_connection.DatabaseConnection, None)
+    BaseDao._indexes_ready.clear()
+    reset_cache_memo()
 
 
 @pytest.fixture
@@ -53,8 +70,8 @@ def repository(database, monkeypatch, ecb_xml):
 
     calls = []
 
-    def fake_request():
-        calls.append(1)
+    def fake_request(url):
+        calls.append(url)
         return ElementTree.fromstring(ecb_xml)
 
     monkeypatch.setattr(CurrencyRepository, "_request_remote_data", staticmethod(fake_request))
