@@ -44,3 +44,10 @@ jobs:
         - name: Test with pytest
           run: |
             pytest
+
+    Docker:
+      runs-on: ubuntu-latest
+      steps:
+        - uses: actions/checkout@v3
+        - name: Build image
+          run: docker build -t european-exchange-api:ci .

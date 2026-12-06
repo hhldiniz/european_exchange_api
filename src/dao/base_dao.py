@@ -1,10 +1,13 @@
 import abc
+import logging
 from abc import ABC
 
 from pymongo.errors import CollectionInvalid
 
 from model.base_model import BaseModel
 from util.db_connection import DatabaseConnection
+
+logger = logging.getLogger(__name__)
 
 
 class BaseDao(ABC):
@@ -66,9 +69,9 @@ class BaseDao(ABC):
         """
         if self._schema_validated:
             return
-        print("BaseDao#_validate -> Starting schema validation")
+        logger.debug("Ensuring collection schema", extra={"collection": self.collection})
         try:
             self.db_connection.create_collection(self.collection, validator=self._build_validator())
         except CollectionInvalid as e:
-            print(f"BaseDao#_validate: {e}")
+            logger.debug("Collection already exists", extra={"collection": self.collection, "detail": str(e)})
         self._schema_validated = True

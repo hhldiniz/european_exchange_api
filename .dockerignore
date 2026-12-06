@@ -1,0 +1,11 @@
+.git
+.github
+.idea
+.env
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+tests
+*.log
+Dockerfile
+.dockerignore

@@ -10,3 +10,5 @@ class Config(Enum):
     SERVER_ENV = os.getenv("ENVIRONMENT")
     HOST = os.getenv("HOST", "127.0.0.1")
     PORT = os.getenv("PORT", "8080")
+    LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+    LOG_FORMAT = os.getenv("LOG_FORMAT", "json")

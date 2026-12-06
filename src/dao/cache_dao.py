@@ -1,9 +1,12 @@
+import logging
 from typing import Optional
 
 import pymongo
 
 from dao.base_dao import BaseDao
 from model.cache import Cache
+
+logger = logging.getLogger(__name__)
 
 
 class CacheDao(BaseDao):
@@ -16,7 +19,7 @@ class CacheDao(BaseDao):
         elif len(cache) > 1:
             self.db_connection.insert_many(self.collection, [this_cache.to_dict() for this_cache in cache])
         else:
-            print("CacheDao#insert: Nothing to insert")
+            logger.debug("Nothing to insert", extra={"collection": self.collection})
 
     def delete(self, *cache: Cache):
         if len(cache) == 1:
@@ -26,7 +29,7 @@ class CacheDao(BaseDao):
             self.db_connection.delete_many(self.collection,
                                            {'timestamp': {"$in": [this_cache.timestamp for this_cache in cache]}})
         else:
-            print("CacheDao#delete: Nothing to delete")
+            logger.debug("Nothing to delete", extra={"collection": self.collection})
 
     def update(self, *cache: Cache):
         if len(cache) == 1:
@@ -36,7 +39,7 @@ class CacheDao(BaseDao):
             for this_cache in cache:
                 self.update(this_cache)
         else:
-            print("CacheDao#update: Nothing to update")
+            logger.debug("Nothing to update", extra={"collection": self.collection})
 
     def select_one(self, ftr: dict, sort_by: [list[tuple], tuple, str, None] = None) -> Optional[Cache]:
         cache = self.db_connection.select_one(self.collection, ftr, sort_by)
