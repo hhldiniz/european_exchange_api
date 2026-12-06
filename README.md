@@ -48,6 +48,15 @@ Invalid parameters return `400`/`422`, and upstream failures return `502`.
 
 The image runs as a non-root user and listens on `0.0.0.0:$PORT` (default `8080`). It also has a healthcheck that requests `/openapi.json`. Pass the database settings with `-e` (or `--env-file .env`). Don't bake them into the image.
 
+### Running with Docker Compose (API + MongoDB)
+> docker compose up --build
+
+This starts the API at `http://localhost:8080` (docs at `/docs`) and a `mongo:8` database.
+- The API waits until MongoDB passes its healthcheck before starting.
+- Data is stored in the `mongo-data` volume. Use `docker compose down -v` to wipe it.
+- MongoDB runs without authentication and is published only on `127.0.0.1:27017`, so this stack is meant for local development.
+- Optional variables: `API_PORT` (default `8080`), `MONGO_PORT` (default `27017`), `DB_NAME` (default `euroapi`).
+
 ### Running tests
 > pytest
 

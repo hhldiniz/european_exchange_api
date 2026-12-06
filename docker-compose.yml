@@ -1,0 +1,36 @@
+# Local development stack: the API plus a MongoDB instance.
+#   docker compose up --build
+# The API is served at http://localhost:8080 (docs at /docs).
+# MongoDB runs without authentication and is published on localhost only, so use this for development, not production.
+
+services:
+  api:
+    build: .
+    image: european-exchange-api
+    ports:
+      - "${API_PORT:-8080}:8080"
+    environment:
+      ENVIRONMENT: PROD
+      DB_URI: mongodb://mongo:27017
+      DB_NAME: ${DB_NAME:-euroapi}
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:8
+    ports:
+      - "127.0.0.1:${MONGO_PORT:-27017}:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
