@@ -10,7 +10,7 @@ Api based on exchange.io api functionalities made from scratch. You can found mo
 - `tests/`: unit tests
 
 ### Requirements
-- Python 3.10+
+- Python 3.11+ (CI runs 3.13)
 ### Instructions Development
 - Install packages
     > pip install -r requirements-dev.txt
