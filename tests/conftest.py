@@ -1,18 +1,5 @@
-import os
-import sys
-
 import mongomock
 import pytest
-
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEPENDENCIES = os.path.join(ROOT, "terraform", "project_dependencies")
-
-# Mirror the Lambda runtime: the common layer is mounted on /opt/python and each function zip is the task root
-for path in (os.path.join(DEPENDENCIES, "common", "python"),
-             os.path.join(DEPENDENCIES, "history"),
-             os.path.join(DEPENDENCIES, "currency")):
-    if path not in sys.path:
-        sys.path.insert(0, path)
 
 
 class _FakeProvider:

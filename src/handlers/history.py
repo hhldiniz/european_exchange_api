@@ -1,7 +1,7 @@
 import json
 from typing import Optional, Any, List
 
-from action import Action
+from handlers.action import Action
 from repository.currency_repository import CurrencyRepository, EURO_CURRENCY_CODE
 from util.json_encoder import MyJsonEncoder
 from util.response import CommonHeaders, ResponseCodes, Response
